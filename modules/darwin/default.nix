@@ -3,6 +3,7 @@
 {
   imports = [
     ./packages.nix
+    ./devclean.nix
     ./fonts.nix
     ./macos-settings.nix
     ./services.nix
