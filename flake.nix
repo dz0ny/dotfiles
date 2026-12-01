@@ -87,6 +87,14 @@
           # Required for Determinate:
           nix.enable = false; # Disable nix-darwin’s Nix management
 
+          # Determinate reads extra settings from /etc/nix/nix.custom.conf.
+          # nix.settings has no effect while nix.enable is false.
+          environment.etc."nix/nix.custom.conf".text = ''
+            trusted-users = root dz0ny
+            # Hard-link identical files in the store after each build.
+            auto-optimise-store = true
+          '';
+
           # Primary user (required by nix-darwin for homebrew, system.defaults, etc.)
           system.primaryUser = "dz0ny";
 
