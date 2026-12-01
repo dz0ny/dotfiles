@@ -503,6 +503,13 @@
     flutter = "latest"
   '';
 
+  # fish is the standalone /usr/local/bin/fish, which nix-darwin doesn't
+  # configure, so put the system and per-user profiles on its PATH.
+  # Appended so mise shims and ~/.nix-profile keep priority.
+  xdg.configFile."fish/conf.d/nix-darwin.fish".text = ''
+    fish_add_path --global --append /etc/profiles/per-user/$USER/bin /run/current-system/sw/bin
+  '';
+
   # allowed_signers so `git` can verify our own SSH-signed commits locally.
   home.file.".config/git/allowed_signers".text =
     "hey@dz0ny.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII9el2S9wSrotgpeROY4GZdPlpn3m2SjLk8uV/ToUvxU dz0ny@ubuntu.si\n";
