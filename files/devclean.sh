@@ -8,7 +8,10 @@ Usage: devclean [-n] [-y] [--system] [DIR...]
 Removes:
   - unused Nix store paths and old generations (nix-collect-garbage -d)
   - the uv cache
-  - Gradle caches (~/.gradle/caches)
+  - tool caches: Gradle (~/.gradle/caches, wrapper/dists), ~/.cache/nix,
+    ~/.cache/codex-runtimes, ~/.pub-cache (also drops 'dart pub global'
+    packages)
+  - iOS simulator devices whose runtime is gone
   - Flutter versions installed by mise that no config asks for
   - project build output under DIR (default: \$HOME, skipping ~/Library and
     top-level dot folders): node_modules, .next, .turbo, .parcel-cache,
@@ -85,16 +88,44 @@ else
   echo "uv not found; skipped"
 fi
 
-step "Gradle caches"
-if [[ -d "$HOME/.gradle/caches" ]]; then
-  du -sh "$HOME/.gradle/caches"
+step "Tool caches"
+caches=(
+  "$HOME/.gradle/caches"
+  "$HOME/.gradle/wrapper/dists"
+  "$HOME/.cache/nix"
+  "$HOME/.pub-cache"
+)
+# Codex downloads its runtimes again on start, but not while one is running.
+if pgrep -xq codex; then
+  echo "codex is running; skipping ~/.cache/codex-runtimes"
+else
+  caches+=("$HOME/.cache/codex-runtimes")
+fi
+found=()
+for dir in "${caches[@]}"; do
+  [[ -d "$dir" ]] && found+=("$dir")
+done
+if ((${#found[@]})); then
+  du -sh "${found[@]}" 2>/dev/null || true
   if ((!dry_run)); then
     if have gradle; then gradle --stop >/dev/null 2>&1 || true; fi
     pkill -f GradleDaemon 2>/dev/null || true
-    rm -rf "$HOME/.gradle/caches"
+    rm -rf "${found[@]}"
   fi
 else
   echo "nothing to clean"
+fi
+
+step "Unavailable iOS simulators"
+if have xcrun && xcrun simctl help >/dev/null 2>&1; then
+  # Devices whose runtime is no longer installed.
+  unavailable=$(xcrun simctl list devices unavailable | grep -c '(unavailable' || true)
+  echo "$unavailable unavailable device(s)"
+  if ((!dry_run && unavailable > 0)); then
+    xcrun simctl delete unavailable
+  fi
+else
+  echo "Xcode simulators not installed; skipped"
 fi
 
 step "mise Flutter versions"
