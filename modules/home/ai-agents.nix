@@ -18,6 +18,30 @@ let
       cp sounds/*.ogg $out/
     '';
   };
+
+  # Starts new git worktrees from the latest origin/<default branch>: fetches
+  # it and fast-forwards the worktree's branch when it has no commits or local
+  # changes of its own. Script: files/claude-hooks/worktree-fresh-main.sh.
+  worktreeFreshMain = pkgs.writeShellApplication {
+    name = "worktree-fresh-main";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.git
+      pkgs.gnugrep
+      pkgs.gnused
+      pkgs.jq
+    ];
+    # Not errexit/pipefail: a missing origin/HEAD or a failed fetch must fall
+    # through to the script's own handling instead of aborting the hook.
+    bashOptions = [ "nounset" ];
+    text = builtins.readFile ../../files/claude-hooks/worktree-fresh-main.sh;
+  };
+  worktreeHook = {
+    type = "command";
+    command = "${worktreeFreshMain}/bin/worktree-fresh-main";
+    timeout = 60;
+    statusMessage = "Fetching latest main for worktree";
+  };
 in
 {
   # Local coding model runtime for the Ollama + Aider agent. Aider supplies the
@@ -108,6 +132,22 @@ in
               command = "${pkgs.rtk}/bin/rtk hook claude";
             }
           ];
+        }
+      ];
+
+      # Branch new worktrees from the latest origin/main: after EnterWorktree
+      # or a `git worktree add`, and at startup for worktrees the desktop app
+      # creates.
+      hooks.PostToolUse = [
+        {
+          matcher = "EnterWorktree|Bash";
+          hooks = [ worktreeHook ];
+        }
+      ];
+      hooks.SessionStart = [
+        {
+          matcher = "startup";
+          hooks = [ worktreeHook ];
         }
       ];
 
