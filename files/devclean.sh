@@ -6,17 +6,20 @@ usage() {
 Usage: devclean [-n] [-y] [--system] [DIR...]
 
 Removes:
-  - unused Nix store paths and old generations (nix-collect-garbage -d)
   - the uv cache
   - tool caches: Gradle (~/.gradle/caches, wrapper/dists), ~/.cache/nix,
     ~/.cache/codex-runtimes, ~/.pub-cache (also drops 'dart pub global'
     packages)
   - iOS simulator devices whose runtime is gone
   - Flutter versions installed by mise that no config asks for
-  - project build output under DIR (default: \$HOME, skipping ~/Library and
-    top-level dot folders): node_modules, .next, .turbo, .parcel-cache,
+  - project build output under DIR (default: \$HOME; always skipping ~/Library and
+    ~/.* folders): node_modules, .next, .turbo, .parcel-cache,
     .svelte-kit, .astro, .dart_tool, .venv, Python tool caches, Rust target/,
     Flutter build/ and Gradle project .gradle/
+  - project Nix GC roots (.cache/gcroots, .devenv/gc), so the Nix step can
+    free the dev shells they pin; they come back on the next 'nix develop'
+    or 'devenv shell'
+  - last, unused Nix store paths and old generations (nix-collect-garbage -d)
 
 Options:
   -n, --dry-run   show what would go and how big it is; delete nothing
@@ -60,21 +63,6 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 free_space() { df -h "$HOME" | awk 'NR==2 {print $4}'; }
 before=$(free_space)
-
-step "Nix store"
-if have nix-collect-garbage; then
-  if ((dry_run)); then
-    nix-collect-garbage -d --dry-run 2>&1 | tail -n 3
-  else
-    nix-collect-garbage -d 2>&1 | tail -n 1
-    if ((system)); then
-      # sudo's own PATH doesn't include the Nix profile, so pass the full path.
-      sudo "$(command -v nix-collect-garbage)" -d 2>&1 | tail -n 1
-    fi
-  fi
-else
-  echo "nix-collect-garbage not found; skipped"
-fi
 
 step "uv cache"
 if have uv; then
@@ -145,12 +133,13 @@ trap 'rm -f "$list"' EXIT
 for root in "${roots[@]}"; do
   root=${root%/}
   find "$root" -xdev \
-    \( -path "$root/Library" -o -path "$root/.*" \) -prune -o \
+    \( -path "$HOME/Library" -o -path "$HOME/.*" \) -prune -o \
     -type d \( \
     -name node_modules -o -name .next -o -name .turbo -o -name .parcel-cache \
     -o -name .svelte-kit -o -name .astro -o -name .dart_tool -o -name .venv \
     -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \
     -o -name __pycache__ \
+    -o -path '*/.cache/gcroots' -o -path '*/.devenv/gc' \
     -o \( -name target -execdir test -f Cargo.toml \; \) \
     -o \( -name build -execdir test -f pubspec.yaml \; \) \
     -o \( -name .gradle -execdir test -f settings.gradle -o -f settings.gradle.kts \; \) \
@@ -179,6 +168,22 @@ else
       echo "kept"
     fi
   fi
+fi
+
+# Last, so it also frees the dev shells whose project GC roots went above.
+step "Nix store"
+if have nix-collect-garbage; then
+  if ((dry_run)); then
+    nix-collect-garbage -d --dry-run 2>&1 | tail -n 3
+  else
+    nix-collect-garbage -d 2>&1 | tail -n 1
+    if ((system)); then
+      # sudo's own PATH doesn't include the Nix profile, so pass the full path.
+      sudo "$(command -v nix-collect-garbage)" -d 2>&1 | tail -n 1
+    fi
+  fi
+else
+  echo "nix-collect-garbage not found; skipped"
 fi
 
 step "Free space"
